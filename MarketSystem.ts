@@ -119,11 +119,20 @@ export class MarketSystem extends Component {
         literacy: 1.0               // 信息甄别能力
     };
 
+    // 动态创建的UI节点数组
+    private dynamicNameNodes: RichText[] = [];
+    private dynamicValueNodes: RichText[] = [];
+
     // ==================== 生命周期 ====================
 
     start() {
         console.log('[MarketSystem] 市场系统启动');
         this.initializeTestData();
+
+        // 延迟执行自动显示，确保节点已完全初始化
+        this.scheduleOnce(() => {
+            this.autoDisplayMaotai();
+        }, 0.1);
     }
 
     update(deltaTime: number) {
@@ -571,6 +580,159 @@ export class MarketSystem extends Component {
             case EventMode.TIME_BASED: return '随时间变动';
             default: return '未知';
         }
+    }
+
+    /**
+     * 自动显示茅台酒信息
+     * 程序启动时自动调用，查询茅台酒并动态创建RichText节点显示各个属性
+     */
+    private autoDisplayMaotai(): void {
+        const productName = '茅台酒';
+        console.log(`[MarketSystem] 自动显示商品信息: ${productName}`);
+
+        // 获取商品属性
+        const attrs = this.getProductAttributes(productName);
+        if (!attrs) {
+            console.error(`[MarketSystem] 商品不存在: ${productName}`);
+            return;
+        }
+
+        // 检查必要节点是否存在
+        if (!this.propertyNameLayout || !this.propertyValueLayout ||
+            !this.propertyNameText || !this.propertyValueText) {
+            console.error('[MarketSystem] UI节点引用未正确设置');
+            return;
+        }
+
+        // 清除之前动态创建的节点
+        this.clearDynamicNodes();
+
+        // 获取该商品的活跃事件
+        const productEvents = this.activeEvents.filter(e => e.targetProduct === productName);
+
+        // 定义要显示的属性列表
+        const properties = [
+            { name: '商品名', value: productName },
+            { name: '稀缺度', value: attrs[0].toFixed(2) },
+            { name: '流通度', value: attrs[1].toFixed(2) },
+            { name: '透明度', value: attrs[2].toFixed(2) },
+            { name: '管控力度', value: attrs[3].toFixed(2) }
+        ];
+
+        // 添加事件信息
+        if (productEvents.length > 0) {
+            for (const event of productEvents) {
+                properties.push(
+                    { name: '当前事件名', value: event.eventName },
+                    { name: '事件模式', value: this.translateEventMode(event.mode) },
+                    { name: '当前事件力度', value: event.intensity.toString() }
+                );
+
+                // 如果是time_based事件，显示剩余时间
+                if (event.mode === EventMode.TIME_BASED && event.duration) {
+                    const elapsed = this.currentTime - (event.startTime || 0);
+                    const remaining = event.duration - elapsed;
+                    properties.push(
+                        { name: '当前事件持续时间', value: `${remaining.toFixed(1)} 小时` }
+                    );
+                }
+            }
+        } else {
+            properties.push(
+                { name: '当前事件名', value: '无' },
+                { name: '当前事件力度', value: '0' },
+                { name: '当前事件持续时间', value: '0 小时' }
+            );
+        }
+
+        // 为每个属性创建一对RichText节点（属性名和属性值）
+        for (const prop of properties) {
+            this.createPropertyDisplay(prop.name, prop.value);
+        }
+
+        console.log(`[MarketSystem] 已创建 ${properties.length} 对属性显示节点`);
+    }
+
+    /**
+     * 创建一对属性显示节点（属性名和属性值）
+     * @param propertyName 属性名称
+     * @param propertyValue 属性值
+     */
+    private createPropertyDisplay(propertyName: string, propertyValue: string): void {
+        // 克隆属性名RichText节点
+        const nameNode = this.cloneRichText(this.propertyNameText, propertyName);
+        if (nameNode) {
+            this.propertyNameLayout.addChild(nameNode);
+            this.dynamicNameNodes.push(nameNode.getComponent(RichText)!);
+        }
+
+        // 克隆属性值RichText节点
+        const valueNode = this.cloneRichText(this.propertyValueText, propertyValue);
+        if (valueNode) {
+            this.propertyValueLayout.addChild(valueNode);
+            this.dynamicValueNodes.push(valueNode.getComponent(RichText)!);
+        }
+    }
+
+    /**
+     * 克隆RichText节点并设置文本
+     * @param templateNode 模板RichText节点
+     * @param text 要显示的文本
+     * @returns 克隆的节点
+     */
+    private cloneRichText(templateNode: RichText, text: string): Node | null {
+        if (!templateNode || !templateNode.node) {
+            console.error('[MarketSystem] 模板节点无效');
+            return null;
+        }
+
+        // 克隆节点
+        const clonedNode = templateNode.node.clone();
+        if (!clonedNode) {
+            console.error('[MarketSystem] 克隆节点失败');
+            return null;
+        }
+
+        // 设置文本
+        const richText = clonedNode.getComponent(RichText);
+        if (richText) {
+            richText.string = text;
+        }
+
+        return clonedNode;
+    }
+
+    /**
+     * 清除动态创建的节点
+     */
+    private clearDynamicNodes(): void {
+        // 移除所有动态创建的属性名节点
+        for (const node of this.dynamicNameNodes) {
+            if (node && node.node && node.node.isValid) {
+                node.node.removeFromParent();
+                node.node.destroy();
+            }
+        }
+        this.dynamicNameNodes = [];
+
+        // 移除所有动态创建的属性值节点
+        for (const node of this.dynamicValueNodes) {
+            if (node && node.node && node.node.isValid) {
+                node.node.removeFromParent();
+                node.node.destroy();
+            }
+        }
+        this.dynamicValueNodes = [];
+
+        console.log('[MarketSystem] 已清除所有动态节点');
+    }
+
+    /**
+     * 刷新显示
+     * 重新查询茅台酒信息并更新显示
+     */
+    public refreshDisplay(): void {
+        this.autoDisplayMaotai();
     }
 
     // ==================== 工具函数 ====================
